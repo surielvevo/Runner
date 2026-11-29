@@ -40,7 +40,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   NIVELES, ritmoInicial, ajustarRitmo, compararLectura, periodoDominante,
   resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
-  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
+  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos,
 } from './ritmo.mjs';
 
 // Tolera errores comunes de pegado en el secret: espacios, saltos de línea,
@@ -997,7 +997,7 @@ function selectTargets(claves, state) {
   let nuevas = 0; const t = { vigilada: 0, critica: 0, activa: 0, agotada: 0, nuevaSeccion: 0, caza: 0, periodica: 0, holgada: 0, sinSecciones: 0 };
   const ahora = Date.now();
   const venc = new Map();
-  const targets = claves.filter(c => {
+  const vencidas = claves.filter(c => {
     const v = vencimiento(c.toUpperCase(), state, ahora);
     venc.set(c, v);
     if (!v.vencida) return false;              // aún fresca para su nivel de cupos y de cambio
@@ -1005,12 +1005,12 @@ function selectTargets(claves, state) {
     else t[v.clase] = (t[v.clase] || 0) + 1;
     return true;
   }).sort((a, b) => {
-    // Las fijadas vencidas van primero para que ni un corte por presupuesto las deje fuera.
-    const va = venc.get(a), vb = venc.get(b);
-    if (!!va.fija !== !!vb.fija) return va.fija ? -1 : 1;
-    const d = vb.atraso - va.atraso;            // lo más atrasado respecto a SU intervalo, primero
+    const d = venc.get(b).atraso - venc.get(a).atraso;   // lo más atrasado respecto a SU intervalo, primero
     return Number.isNaN(d) ? 0 : d;
   });
+  // Las fijadas vencidas van al frente (ni un corte por presupuesto las deja fuera), turnándose
+  // 1 a 1 con el catálogo (2026-11-29, `turnosJustos`): antes iban TODAS primero y no dejaban turno.
+  const targets = turnosJustos(vencidas.filter(c => venc.get(c).fija), vencidas.filter(c => !venc.get(c).fija));
   console.log(`   Modo priority inteligente → ${targets.length} vencidas | vigiladas:${t.vigilada} críticas(≤5):${t.critica} activas(≤10):${t.activa} agotadas:${t.agotada} con sección nueva:${t.nuevaSeccion} caza(llenas):${t.caza} periódicas(11–20):${t.periodica} holgadas(>20):${t.holgada} sin secciones:${t.sinSecciones} nuevas:${nuevas} · ${claves.length - targets.length} al día.`);
   return targets;
 }
@@ -1778,18 +1778,20 @@ async function main() {
             // OK y la UASD devolvió lista VACÍA → la materia ya no lista NINGUNA sección.
             scrapedByClave.set(claveUp, new Set());
             leidas.set(claveUp, []);
-          } else if (respuestaSinSecciones({
-            filas: filas.length, validas: 0,
-            seccionesConocidas: Math.max(state.get(claveUp)?.nSecc || 0, memoria.get(claveUp)?.s || 0),
-          })) {
-            // (2026-11-23) Filas sin periodo/NRC de una materia que nunca tuvo secciones = «no hay
-            // secciones»: se da por leída (vuelve en 6–12 h) SIN reconciliar nada. Antes seguía
-            // «nueva» y se releía en cada ciclo (~106 por parte, dos tercios del caudal).
-            leidas.set(claveUp, []);
-            if (++sinSecciones === 1) console.log(`\n   ∅ ${r.clave}: la UASD responde sin secciones (${String(JSON.stringify(filas[0])).slice(0, 120)}); vuelve en 6–12 h.`);
+          } else {
+            // Filas sin periodo/NRC = la UASD dice «no hay secciones» (ver respuestaSinSecciones).
+            // (2026-11-23) Se da por leída SIN reconciliar si la materia nunca tuvo secciones: antes
+            // seguía «nueva» y se releía en cada ciclo (~106 por parte, dos tercios del caudal).
+            // (2026-11-29) También si las tuvo: entonces se reconcilia como una lista vacía (cierre
+            // con doble confirmación). Antes quedaba vencida para siempre y sus cupos viejos seguían
+            // a la vista (14 materias sin tocar desde el 16-nov aunque los estudiantes las pedían).
+            const sin = respuestaSinSecciones({
+              filas: filas.length, validas: 0, seccionesVigentes: state.get(claveUp)?.nSecc || 0,
+            });
+            if (sin?.reconciliar) scrapedByClave.set(claveUp, new Set());
+            if (sin?.leida) leidas.set(claveUp, []);
+            if (++sinSecciones === 1) console.log(`\n   ∅ ${r.clave}: la UASD responde sin secciones (${String(JSON.stringify(filas[0])).slice(0, 120)})${sin?.reconciliar ? '; sus secciones se cierran si se repite' : ''}.`);
           }
-          // (filas sin periodo/nrc de una materia CON secciones = respuesta rara: ni se reconcilia
-          // ni se da por leída; se vuelve a pedir)
         } else {
           failed.push(r.clave);
           if (r.rateLimited) lote.frenos++;

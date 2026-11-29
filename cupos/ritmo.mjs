@@ -209,9 +209,34 @@ export function intervaloRelectura(clase, { sinCambios = 0, speed = 1 } = {}) {
  * Antes no se daba por leída y seguía «nueva»: ~106 materias por parte se releían en CADA ciclo
  * (dos tercios del caudal, medido el 23-nov). Si la materia sí tenía secciones, no: puede ser una
  * respuesta a medias y se vuelve a pedir (y nunca cierra secciones).
+ * (2026-11-29) Ahora SIEMPRE se da por leída: si no, la materia quedaba vencida para siempre, con
+ * el mayor atraso, y se volvía a pedir en cada pasada sin escribir nada. Si la base le conoce
+ * secciones VIGENTES se reconcilia como una lista vacía (la UASD quita las llenas): se cierran con la
+ * misma doble confirmación de siempre (dos lecturas seguidas) y una lectura buena después las
+ * reabre. Una respuesta a medias aislada no cierra nada. Sin secciones vigentes no se reconcilia
+ * (no se tocan filas de otro periodo). Devuelve null si la respuesta no es este caso.
  */
-export function respuestaSinSecciones({ filas = 0, validas = 0, seccionesConocidas = 0 }) {
-  return filas > 0 && validas === 0 && !(seccionesConocidas > 0);
+export function respuestaSinSecciones({ filas = 0, validas = 0, seccionesVigentes = 0 }) {
+  if (!(filas > 0) || validas !== 0) return null;
+  return { leida: true, reconciliar: seccionesVigentes > 0 };
+}
+
+/**
+ * (2026-11-29) Orden de una pasada: las vigiladas (agente de cupos, apretadas) siguen al frente, pero
+ * se turnan 1 a 1 con el resto del catálogo por atraso. Medido el 28-nov: con «todas las vigiladas
+ * primero» (~49 por parte, cada 1,5–6 min) más la demanda se llevaban el 100 % del caudal: en 5,5 h
+ * la parte 1 no leyó ni una materia del catálogo (holgadas 250 → 245, periódicas ~205, caza 32 y
+ * sin secciones 136 sin moverse; 0 de 195 materias leídas en un ciclo vinieron del catálogo). Igual
+ * que el tope del carril de demanda: lo prioritario nunca deja sin turno a lo demás. No cambia el
+ * ritmo de consultas a la UASD, solo el reparto. Las dos listas llegan ya ordenadas por atraso.
+ */
+export function turnosJustos(fijas = [], resto = []) {
+  const out = [];
+  for (let i = 0; i < Math.max(fijas.length, resto.length); i++) {
+    if (i < fijas.length) out.push(fijas[i]);
+    if (i < resto.length) out.push(resto[i]);
+  }
+  return out;
 }
 
 // ── 3. Qué creer de una respuesta ─────────────────────────────────────────────

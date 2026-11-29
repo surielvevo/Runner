@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
   CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
-  compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
+  turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
 } from '../ritmo.mjs';
 
 const lote = (intentadas, ok, frenos = 0, bloqueos = 0, retryAfterS = 0) => ({ intentadas, ok, frenos, bloqueos, retryAfterS });
@@ -242,13 +242,33 @@ test('el veto recién caducado viaja entre ciclos (y se olvida a las 3 h)', () =
 });
 
 test('respuesta con filas pero sin ninguna sección válida', () => {
-  // Materia que nunca tuvo secciones: se da por leída (no vuelve en cada ciclo).
-  assert.equal(respuestaSinSecciones({ filas: 1, validas: 0, seccionesConocidas: 0 }), true);
-  // Materia con secciones: puede ser una respuesta a medias → se vuelve a pedir.
-  assert.equal(respuestaSinSecciones({ filas: 1, validas: 0, seccionesConocidas: 4 }), false);
+  // Materia que nunca tuvo secciones: se da por leída (no vuelve en cada ciclo) y no se reconcilia.
+  assert.deepEqual(respuestaSinSecciones({ filas: 1, validas: 0, seccionesVigentes: 0 }), { leida: true, reconciliar: false });
+  // (2026-11-29) Materia con secciones vigentes: también se da por leída (antes se volvía a pedir en
+  // cada pasada para siempre y sus cupos viejos seguían a la vista) y se reconcilia como lista
+  // vacía: el cierre sigue pidiendo dos lecturas seguidas (confirmarFaltantes).
+  assert.deepEqual(respuestaSinSecciones({ filas: 1, validas: 0, seccionesVigentes: 4 }), { leida: true, reconciliar: true });
   // Lista vacía o con secciones válidas: no es este caso.
-  assert.equal(respuestaSinSecciones({ filas: 0, validas: 0, seccionesConocidas: 0 }), false);
-  assert.equal(respuestaSinSecciones({ filas: 3, validas: 3, seccionesConocidas: 0 }), false);
+  assert.equal(respuestaSinSecciones({ filas: 0, validas: 0, seccionesVigentes: 0 }), null);
+  assert.equal(respuestaSinSecciones({ filas: 3, validas: 3, seccionesVigentes: 0 }), null);
+  assert.equal(respuestaSinSecciones({ filas: 3, validas: 2, seccionesVigentes: 5 }), null);
+});
+
+test('turnos justos: las vigiladas van al frente pero se turnan 1 a 1 con el catálogo', () => {
+  assert.deepEqual(turnosJustos(['V1', 'V2', 'V3'], ['C1', 'C2']), ['V1', 'C1', 'V2', 'C2', 'V3']);
+  assert.deepEqual(turnosJustos(['V1'], ['C1', 'C2', 'C3']), ['V1', 'C1', 'C2', 'C3']);
+  assert.deepEqual(turnosJustos([], ['C1', 'C2']), ['C1', 'C2']);
+  assert.deepEqual(turnosJustos(['V1', 'V2'], []), ['V1', 'V2']);
+  assert.deepEqual(turnosJustos(), []);
+  // Caso real del 28-nov (parte 1): 33 vigiladas vencidas y ~34 consultas por pasada. Antes las 34
+  // eran vigiladas (y la demanda); ahora la mitad del catálogo entra en la misma pasada.
+  const v = Array.from({ length: 33 }, (_, i) => `V${i}`), c = Array.from({ length: 690 }, (_, i) => `C${i}`);
+  const pasada = turnosJustos(v, c).slice(0, 34);
+  assert.equal(pasada.filter((x) => x.startsWith('V')).length, 17);
+  assert.equal(pasada.filter((x) => x.startsWith('C')).length, 17);
+  assert.equal(pasada[0], 'V0');        // la más atrasada de las vigiladas sigue siendo la primera
+  // Ninguna se pierde ni se repite.
+  assert.equal(new Set(turnosJustos(v, c)).size, 723);
 });
 
 // (2026-11-23) Reglas del dueño para la selección: por sección, activa desde 10, intensa desde 5,

@@ -15,9 +15,11 @@ sin depender de ninguna computadora encendida.
 que manda su sección abierta con menos cupos): ≤ 5 cupos crítica (3–15 min), ≤ 10 activa (7,5–30 min), 11–20
 periódica (1,5–4 h), > 20 no se toca (12–24 h; el carril de demanda la relee si un estudiante la abre). Todas
 llenas o recién estrenada una sección (6 h) = vigilancia activa (≤ 30 min): ahí la UASD abre secciones nuevas.
-Las vigiladas por el agente van a 6 min y al frente solo si están apretadas. Cada pasada dura ≤ 10 min y se
-vuelve a elegir por atraso. Una materia que la UASD responde sin secciones se da por leída (6–12 h). Mismo
-ritmo de consultas a la UASD: solo se reparte mejor (`claseRelectura` en `ritmo.mjs`).
+Las vigiladas por el agente van a 6 min y al frente solo si están apretadas, **turnándose 1 a 1 con el
+catálogo** (29-nov, `turnosJustos`: todas primero no dejaban turno al resto). Cada pasada dura ≤ 10 min y se
+vuelve a elegir por atraso. Una materia que la UASD responde sin secciones se da por leída (6–12 h); si la
+base le conoce secciones vigentes, se cierran con la doble confirmación de siempre (29-nov). Mismo ritmo de
+consultas a la UASD: solo se reparte mejor (`claseRelectura` en `ritmo.mjs`).
 
 **Freno del 23-nov-2026 (20:47–21:50 UTC, primera tarde de selección)**: la UASD respondió 429 con
 `Retry-After` de ~48 min a las tres IP; el sistema esperó y reanudó solo. Dos de los frenos cayeron al ARRANCAR
