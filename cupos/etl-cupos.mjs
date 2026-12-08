@@ -37,6 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { createClient } from '@supabase/supabase-js';
+import { unirPorNrc } from './reuniones.mjs';
 import {
   NIVELES, ritmoInicial, ajustarRitmo, compararLectura, periodoDominante,
   resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
@@ -724,6 +725,7 @@ function mapRow(r) {
     disponibles: parseInt(r.disponibles ?? '0', 10) || 0,
     id_profesor: r.id_profesor != null ? String(r.id_profesor).trim() : null,
     profesor:    r.nombre != null ? String(r.nombre).trim() : null,
+    horarios:    null,   // reuniones extra (días a horas distintas): las pone unirPorNrc
     scraped_at:  new Date().toISOString(),
   };
 }
@@ -955,6 +957,7 @@ function vencimiento(claveUp, state, ahora) {
     nSecc,
     vigilada: PINNED_KEYS.has(normalizeClave(claveUp)),
     recienNueva: ahora - (Number(mem?.nv) || 0) < NUEVA_SECCION_MS,
+    porConfirmar: Array.isArray(mem?.f) && mem.f.length > 0,
   });
   const intervalo = intervaloRelectura(clase, { sinCambios: mem?.n || 0, speed: PRIORITY_SPEED });
   const edadH = Math.max(0, (ahora - leidaMs) / 3_600_000);
@@ -1355,7 +1358,8 @@ async function persistProSnapshot(clave, rawRows) {
   const mapped = (Array.isArray(rawRows) ? rawRows : [])
     .map(mapRow)
     .filter((row) => row.periodo && row.nrc);
-  const rows = [...new Map(mapped.map((row) => [`${row.periodo}|${row.nrc}`, row])).values()];
+  // Una fila por NRC con TODAS sus reuniones (antes se quedaba la última y se perdía un día).
+  const rows = unirPorNrc(mapped);
 
   // Escritura inmediata para que scraped_at y los avisos reflejen esta consulta
   // real. Solo filas de UNA materia; no ejecuta refresh global ni funciones Vercel.
@@ -1761,7 +1765,9 @@ async function main() {
           const claveUp = (r.clave || '').toUpperCase();
           const filas = Array.isArray(r.rows) ? r.rows : [];
           const mapped = filas.map(mapRow).filter(x => x.periodo && x.nrc);
-          const unicos = Array.from(new Map(mapped.map(it => [it.nrc, it])).values());
+          // Una fila por NRC con TODAS sus reuniones (2026-12-08: antes se quedaba la última y se
+          // perdía el otro día de las secciones que dan clase dos días a horas distintas).
+          const unicos = Array.from(new Map(unirPorNrc(mapped).map(it => [it.nrc, it])).values());
           if (!claveUp) continue;
           if (unicos.length) {
             toUpsert.push(...unicos);

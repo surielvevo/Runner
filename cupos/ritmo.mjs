@@ -179,8 +179,12 @@ export const NUEVA_SECCION_MS = 6 * 3_600_000;
  * Clase de relectura de una materia (ver CLASES). `minAbierta` = Infinity si no queda ninguna abierta.
  * `recienNueva` = apareció una sección (NRC) que no estaba en la lectura anterior hace menos de 6 h.
  */
-export function claseRelectura({ minAbierta = Infinity, hayLlena = false, nSecc = 1, vigilada = false, sinDetalle = false, recienNueva = false }) {
+export function claseRelectura({ minAbierta = Infinity, hayLlena = false, nSecc = 1, vigilada = false, sinDetalle = false, recienNueva = false, porConfirmar = false }) {
   if (!(nSecc > 0)) return 'sinSecciones';
+  // (2026-12-08) Una sección dejó de salir en la UASD (se llenó) y espera su 2.ª lectura para
+  // cerrarse: se relee ya (1,5–6 min) en vez de a los 15–30 min de su clase. Mientras tanto el
+  // estudiante la veía «con cupo» y en la UASD ya estaba llena. La doble confirmación sigue igual.
+  if (porConfirmar) return 'vigilada';
   const m = Number.isFinite(minAbierta) ? minAbierta : Infinity;
   if (vigilada && (hayLlena || m <= 10)) return 'vigilada';
   if (m <= 5) return 'critica';

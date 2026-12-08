@@ -350,3 +350,15 @@ test('secciones nuevas: la materia que estrena NRC queda en vigilancia activa 6 
   assert.equal(claseRelectura({ minAbierta: 30, recienNueva: false }), 'holgada');
   assert.equal(NUEVA_SECCION_MS, 6 * 3_600_000);
 });
+
+test('una sección por confirmar (dejó de salir una vez) se relee ya, sin tocar la doble confirmación', () => {
+  assert.equal(claseRelectura({ minAbierta: 25, porConfirmar: true }), 'vigilada');
+  assert.equal(claseRelectura({ minAbierta: 25 }), 'holgada');
+  assert.equal(claseRelectura({ nSecc: 0, porConfirmar: true }), 'sinSecciones');
+  assert.ok(intervaloRelectura('vigilada', { sinCambios: 4 }) <= 0.1);
+  // Sigue cerrando solo lo que faltó DOS lecturas seguidas.
+  const a = confirmarFaltantes(new Set(), ['202710|1']);
+  assert.deepEqual(a.cerrar, []);
+  const b = confirmarFaltantes(new Set(['202710|1']), ['202710|1']);
+  assert.deepEqual(b.cerrar, ['202710|1']);
+});
