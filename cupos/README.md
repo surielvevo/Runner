@@ -18,7 +18,9 @@ llenas o recién estrenada una sección (6 h) = vigilancia activa (≤ 30 min): 
 Las vigiladas por el agente van a 6 min y al frente solo si están apretadas, **turnándose 1 a 1 con el
 catálogo** (29-nov, `turnosJustos`: todas primero no dejaban turno al resto). Cada pasada dura ≤ 10 min y se
 vuelve a elegir por atraso. Una materia que la UASD responde sin secciones se da por leída (6–12 h); si la
-base le conoce secciones vigentes, se cierran con la doble confirmación de siempre (29-nov). Mismo ritmo de
+base le conoce secciones vigentes, se cierran con la doble confirmación de siempre (29-nov) y se anota la hora de
+la lectura en una de sus filas (30-dic, `filasParaAnotarLectura`: 54 materias llenas del todo se leían cada 4 h y en la
+web seguían «Actualizada hace 31 días»). Mismo ritmo de
 consultas a la UASD: solo se reparte mejor (`claseRelectura` en `ritmo.mjs`).
 
 **Modo calma (30-dic-2026)**: con la selección cerrada no se mueve ni un cupo (0 cambios del 13 al 30-dic) y aun así casi

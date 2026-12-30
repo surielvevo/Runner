@@ -40,7 +40,7 @@ import { createClient } from '@supabase/supabase-js';
 import { unirPorNrc } from './reuniones.mjs';
 import {
   NIVELES, ritmoInicial, ajustarRitmo, compararLectura, periodoDominante,
-  resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
+  resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, NUEVA_SECCION_MS,
   confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos, anotarCalma, enCalma,
 } from './ritmo.mjs';
 
@@ -842,6 +842,20 @@ async function cerrarSeccionesDesaparecidas(scrapedByClave, memoriaClaves = null
     if (error) console.warn('   ⚠ reconciliación upsert:', error.message);
   }
   return { cerradas: cerrar.length, porClave };
+}
+
+// (2026-12-30) Materias que la UASD contesta sin ninguna sección y ya están cerradas: se anota la hora de la lectura en una
+// de sus filas (ver filasParaAnotarLectura). 1 lectura y 1 escritura por lote, solo si hay alguna.
+async function anotarLecturaSinSecciones(claves) {
+  if (!claves.length) return;
+  const { data, error } = await supabase
+    .from('cupos_oficiales')
+    .select('periodo, nrc, clave, cupos, inscritos, disponibles, scraped_at')
+    .in('clave', claves)
+    .order('scraped_at', { ascending: false })
+    .limit(1000);
+  if (error) { console.warn('   ⚠ hora de lectura:', error.message); return; }
+  await upsertRows(filasParaAnotarLectura(data, new Date().toISOString()));
 }
 
 // ── Estado por clave: { minDisp, ageH, isDue } ────────────────────────────────
@@ -1838,6 +1852,7 @@ async function main() {
         const rec = await cerrarSeccionesDesaparecidas(scrapedByClave, memoria);
         porClave = rec.porClave;
         if (rec.cerradas) { totalCerradas += rec.cerradas; console.log(`\n   🔒 ${rec.cerradas} sección(es) cerrada(s) (faltaron dos lecturas seguidas).`); }
+        await anotarLecturaSinSecciones([...scrapedByClave].filter(([clave, nrcs]) => nrcs.size === 0 && state.get(clave)?.nSecc > 0).map(([clave]) => clave));
       }
       // Si la base no guardó, esas materias no cuentan como leídas: siguen vencidas.
       if (guardado) {

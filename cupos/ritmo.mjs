@@ -258,6 +258,24 @@ export function respuestaSinSecciones({ filas = 0, validas = 0, seccionesVigente
 }
 
 /**
+ * (2026-12-30) Hora de lectura de una materia llena del todo: la UASD deja de listarla, la lectura sale bien pero no hay
+ * filas que guardar, y en la web seguía «Actualizada hace 31 días» (54 materias leídas cada 4 h). Dadas sus filas, devuelve UNA
+ * por materia —la leída más tarde, que es la del periodo vigente— tal como está, con la hora nueva: al guardarla no cambia
+ * ningún cupo. Una materia con secciones aún a la vista (cierre por confirmar) no se anota: sus cupos están en duda.
+ */
+export function filasParaAnotarLectura(filas, ahoraIso) {
+  const una = new Map(); const conCupo = new Set();
+  for (const f of filas || []) {
+    const clave = String(f?.clave || '').toUpperCase();
+    if (!clave || !f.periodo || !f.nrc) continue;
+    if (Number(f.disponibles) > 0) conCupo.add(clave);
+    const v = una.get(clave);
+    if (!v || Date.parse(f.scraped_at || 0) > Date.parse(v.scraped_at || 0)) una.set(clave, f);
+  }
+  return [...una].filter(([clave]) => !conCupo.has(clave)).map(([, f]) => ({ ...f, scraped_at: ahoraIso }));
+}
+
+/**
  * (2026-11-29) Orden de una pasada: las vigiladas (agente de cupos, apretadas) siguen al frente, pero
  * se turnan 1 a 1 con el resto del catálogo por atraso. Medido el 28-nov: con «todas las vigiladas
  * primero» (~49 por parte, cada 1,5–6 min) más la demanda se llevaban el 100 % del caudal: en 5,5 h

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
-  CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
+  CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, NUEVA_SECCION_MS,
   turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
   CALMA, anotarCalma, enCalma, APERTURAS, enApertura,
 } from '../ritmo.mjs';
@@ -254,6 +254,23 @@ test('respuesta con filas pero sin ninguna sección válida', () => {
   assert.equal(respuestaSinSecciones({ filas: 0, validas: 0, seccionesVigentes: 0 }), null);
   assert.equal(respuestaSinSecciones({ filas: 3, validas: 3, seccionesVigentes: 0 }), null);
   assert.equal(respuestaSinSecciones({ filas: 3, validas: 2, seccionesVigentes: 5 }), null);
+});
+
+test('materia llena del todo: se anota la hora de lectura en una fila, sin tocar sus cupos', () => {
+  const f = (clave, nrc, disponibles, scraped_at, periodo = 'Primer Semestre 2027') => ({ periodo, nrc, clave, cupos: 40, inscritos: 40 - disponibles, disponibles, scraped_at });
+  const filas = [
+    f('CFI3160', '1', 0, '2026-11-29T10:00:00Z'), f('CFI3160', '2', 0, '2026-11-29T12:00:00Z'),
+    f('CFI3160', '9', 0, '2026-08-20T12:00:00Z', 'Segundo Semestre 2026'),       // el semestre pasado no se toca
+    f('mat2590', '3', 0, '2026-11-10T12:00:00Z'),
+    f('QUI0140', '4', 0, '2026-12-30T01:00:00Z'), f('QUI0140', '5', 3, '2026-12-29T01:00:00Z'),   // cierre por confirmar: no
+  ];
+  const r = filasParaAnotarLectura(filas, '2026-12-30T06:00:00Z');
+  assert.deepEqual(r.map((x) => [x.clave, x.nrc, x.periodo, x.disponibles, x.inscritos, x.scraped_at]), [
+    ['CFI3160', '2', 'Primer Semestre 2027', 0, 40, '2026-12-30T06:00:00Z'],
+    ['mat2590', '3', 'Primer Semestre 2027', 0, 40, '2026-12-30T06:00:00Z'],
+  ]);
+  assert.deepEqual(filasParaAnotarLectura(null, 'x'), []);
+  assert.deepEqual(filasParaAnotarLectura([{ clave: 'X' }], 'x'), []);
 });
 
 test('turnos justos: las vigiladas van al frente pero se turnan 1 a 1 con el catálogo', () => {
