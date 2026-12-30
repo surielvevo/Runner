@@ -213,8 +213,20 @@ export function anotarCalma(estado, cambio, ahora) {
   return { sin: Math.min((Number(estado?.sin) || 0) + 1, 1_000_000), uc: Number(estado?.uc) || 0 };
 }
 
+// (2026-12-30) APERTURAS de la selección (00:00 de Santo Domingo). La calma termina sola con el primer cambio que se vea;
+// además, en estos días no se espera a verlo: desde 2 h antes y durante 48 h mandan las reglas de la selección desde el
+// primer minuto. Fecha nueva = una línea aquí; si la UASD la mueve no pasa nada (solo se lee como en selección un rato).
+export const APERTURAS = Object.freeze([Date.parse('2027-01-11T00:00:00-04:00')]);
+export const APERTURA = Object.freeze({ antes: 2, despues: 48 }); // horas
+
+/** ¿Estamos en una apertura de la selección? */
+export function enApertura(ahora, fechas = APERTURAS) {
+  return fechas.some((f) => ahora >= f - APERTURA.antes * 3_600_000 && ahora < f + APERTURA.despues * 3_600_000);
+}
+
 /** ¿Está en calma esta parte del catálogo? */
 export function enCalma(estado, ahora) {
+  if (enApertura(ahora)) return false;
   return (Number(estado?.sin) || 0) >= CALMA.lecturas && ahora - (Number(estado?.uc) || 0) >= CALMA.horas * 3_600_000;
 }
 

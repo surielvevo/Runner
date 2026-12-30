@@ -198,9 +198,11 @@ jobs:
           HOT_THRESHOLD: '10'
           ETL_PINNED_KEYS: 'LET1310'
           PRO_HUNTER_ENABLED: 'false'
-          # (2026-11-21) Ritmo: nunca más rápido que el escalón 1 (2 a la vez, 0,9–1,5 s); arranca
-          # en el que aprendió el ciclo anterior. Sin revisitas repetidas en la cola.
-          RITMO_TOPE: '1'
+          # (2026-12-30) Ritmo: nunca más rápido que el escalón 5 (1 consulta cada 12–18 s por parte), el
+          # único que la UASD aguanta a plena carga. Medido del 30-nov al 30-dic: las 13 veces que una parte
+          # probó el 4 al caducar su veto, castigo de ~1 h sin leer (429); en el 5, ~190 lecturas/h sin
+          # castigos largos. Para volver a probar uno más rápido, bajar este número (antes era 1).
+          RITMO_TOPE: '5'
           PRO_LANE_RATIO: '0'
         run: |
           # Lee un número de un archivo-señal del ETL (o el valor por defecto). Seguro con bash -e.

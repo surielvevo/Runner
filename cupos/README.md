@@ -27,6 +27,11 @@ todo el caudal se iba en las materias de ≤ 10 cupos: 353 de las 1.930 llevaban
 primer cambio la devuelve en el acto a las reglas de la selección, así que la prórroga se detecta sola, sin poner fechas. Lo que
 un estudiante abre sigue yendo al frente. Pide menos a la UASD, no más (`anotarCalma`, `enCalma`, `CALMA` en `ritmo.mjs`).
 
+**Apertura y ritmo sostenido (30-dic-2026)**: la prórroga abre el **11 de enero de 2027** (confirmado por el dueño). Desde 2 h
+antes y durante 48 h no se espera a ver un cambio: mandan las reglas de la selección (`APERTURAS` en `ritmo.mjs`; fecha nueva =
+una línea). Y ninguna parte prueba ya un ritmo más rápido que el escalón 5 (`RITMO_TOPE: '5'` en el flujo): del 30-nov al 30-dic
+las 13 pruebas del escalón 4 acabaron en 429 con ~1 h sin leer, y en el 5 se sostienen ~190 lecturas por hora y parte.
+
 **Freno del 23-nov-2026 (20:47–21:50 UTC, primera tarde de selección)**: la UASD respondió 429 con
 `Retry-After` de ~48 min a las tres IP; el sistema esperó y reanudó solo. Dos de los frenos cayeron al ARRANCAR
 un ciclo y el tercero fue una prueba propia del escalón 4 al caducar su veto de 24 h (castigado también el 21 y

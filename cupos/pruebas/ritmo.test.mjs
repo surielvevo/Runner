@@ -1,11 +1,12 @@
 // Pruebas de ritmo.mjs (sin red). Correr: npm test (desde cupos/).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
   CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
   turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
-  CALMA, anotarCalma, enCalma,
+  CALMA, anotarCalma, enCalma, APERTURAS, enApertura,
 } from '../ritmo.mjs';
 
 const lote = (intentadas, ok, frenos = 0, bloqueos = 0, retryAfterS = 0) => ({ intentadas, ok, frenos, bloqueos, retryAfterS });
@@ -442,4 +443,37 @@ test('calma: si abre la prórroga, sale de la calma en minutos', () => {
   const abre = 30; // hora en que se abre: desde ahí cambia 1 de cada 10 materias entre lecturas
   const r = simular({ horas: 36, conCalma: true, cambia: (i, t) => t >= abre * HORA && i % 10 === 3 });
   assert.ok(r.salio !== null && r.salio - abre < 0.5, `salió a las ${r.salio} h`);
+});
+
+// ── Apertura de la selección y ritmo sostenido (2026-12-30) ──────────────────
+test('apertura: el 11 de enero manda la selección desde el primer minuto, sin esperar a ver un cambio', () => {
+  const quieta = { sin: 9000, uc: 0 };
+  const abre = Date.parse('2027-01-11T00:00:00-04:00');
+  assert.ok(APERTURAS.includes(abre));
+  assert.equal(enCalma(quieta, abre - 3 * HORA), true);    // la víspera sigue en calma
+  assert.equal(enCalma(quieta, abre - 2 * HORA), false);
+  assert.equal(enCalma(quieta, abre), false);
+  assert.equal(enCalma(quieta, abre + 47 * HORA), false);
+  assert.equal(enCalma(quieta, abre + 48 * HORA), true);   // si no se movió nada, vuelve sola
+  assert.equal(enApertura(Date.now(), []), false);
+});
+
+test('ritmo sostenido: con el tope en 5 no se prueba nada más rápido, y tras un freno se vuelve al 5', () => {
+  const ahora = 1_800_000_000_000;
+  let r = ritmoInicial({ nivel: 5, t: ahora - 60_000, umbral: 5, umbralHasta: ahora + HORA, umbralHoras: 168 }, { tope: 5, ahora });
+  assert.equal(r.nivel, 5);
+  const sano = { intentadas: 12, ok: 12, frenos: 0, bloqueos: 0 };
+  for (let i = 0; i < 500; i++) {                          // semanas de lotes sanos, también cuando el veto ya caducó
+    r = ajustarRitmo(r, sano, { tope: 5, ahora: ahora + i * HORA }).ritmo;
+    assert.equal(r.nivel, 5);
+  }
+  r = ajustarRitmo(r, { intentadas: 3, ok: 0, frenos: 3, bloqueos: 0 }, { tope: 5, ahora: ahora + 501 * HORA }).ritmo;
+  assert.equal(r.nivel, 6);
+  for (let i = 0; i < 3; i++) r = ajustarRitmo(r, sano, { tope: 5, ahora: ahora + 502 * HORA }).ritmo;
+  assert.equal(r.nivel, 5);
+});
+
+test('el turno de GitHub arranca con ese tope', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/cupos-uasd.yml', import.meta.url), 'utf8');
+  assert.match(yml, /RITMO_TOPE: '5'/);
 });
