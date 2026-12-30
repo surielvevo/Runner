@@ -21,6 +21,12 @@ vuelve a elegir por atraso. Una materia que la UASD responde sin secciones se da
 base le conoce secciones vigentes, se cierran con la doble confirmación de siempre (29-nov). Mismo ritmo de
 consultas a la UASD: solo se reparte mejor (`claseRelectura` en `ritmo.mjs`).
 
+**Modo calma (30-dic-2026)**: con la selección cerrada no se mueve ni un cupo (0 cambios del 13 al 30-dic) y aun así casi
+todo el caudal se iba en las materias de ≤ 10 cupos: 353 de las 1.930 llevaban de 2 a 4 días sin leerse. Si una parte lleva
+400 lecturas seguidas sin ver un cambio y 24 h desde el último, lee todas por igual: cada 4 h (las vigiladas, cada hora). El
+primer cambio la devuelve en el acto a las reglas de la selección, así que la prórroga se detecta sola, sin poner fechas. Lo que
+un estudiante abre sigue yendo al frente. Pide menos a la UASD, no más (`anotarCalma`, `enCalma`, `CALMA` en `ritmo.mjs`).
+
 **Freno del 23-nov-2026 (20:47–21:50 UTC, primera tarde de selección)**: la UASD respondió 429 con
 `Retry-After` de ~48 min a las tres IP; el sistema esperó y reanudó solo. Dos de los frenos cayeron al ARRANCAR
 un ciclo y el tercero fue una prueba propia del escalón 4 al caducar su veto de 24 h (castigado también el 21 y

@@ -5,6 +5,7 @@ import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
   CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
   turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
+  CALMA, anotarCalma, enCalma,
 } from '../ritmo.mjs';
 
 const lote = (intentadas, ok, frenos = 0, bloqueos = 0, retryAfterS = 0) => ({ intentadas, ok, frenos, bloqueos, retryAfterS });
@@ -361,4 +362,84 @@ test('una sección por confirmar (dejó de salir una vez) se relee ya, sin tocar
   assert.deepEqual(a.cerrar, []);
   const b = confirmarFaltantes(new Set(['202710|1']), ['202710|1']);
   assert.deepEqual(b.cerrar, ['202710|1']);
+});
+
+// ── Modo calma (2026-12-30) ──────────────────────────────────────────────────
+const HORA = 3_600_000;
+
+test('calma: hacen falta 400 lecturas seguidas sin cambios y 24 h desde el último', () => {
+  const t0 = 1_800_000_000_000;
+  let e = { sin: 0, uc: t0 };
+  for (let i = 0; i < CALMA.lecturas; i++) e = anotarCalma(e, false, t0 + i);
+  assert.equal(enCalma(e, t0 + 23 * HORA), false);                       // aún hubo un cambio hace < 24 h
+  assert.equal(enCalma(e, t0 + 24 * HORA), true);
+  assert.equal(enCalma({ sin: CALMA.lecturas - 1, uc: 0 }, t0), false);  // le falta una lectura
+  assert.equal(enCalma({ sin: CALMA.lecturas, uc: 0 }, t0), true);       // sin memoria de ningún cambio
+  assert.equal(enCalma(null, t0), false);
+});
+
+test('calma: el primer cambio la termina en el acto', () => {
+  const t0 = 1_800_000_000_000;
+  const e = anotarCalma({ sin: 5000, uc: t0 - 90 * HORA }, true, t0);
+  assert.deepEqual(e, { sin: 0, uc: t0 });
+  assert.equal(enCalma(e, t0), false);
+});
+
+test('calma: todas las materias por igual; vigiladas cada hora; sin secciones, como siempre', () => {
+  for (const c of ['critica', 'activa', 'agotada', 'nuevaSeccion', 'caza', 'periodica', 'holgada']) {
+    assert.equal(intervaloRelectura(c, { sinCambios: 7, speed: 0.5, calma: true }), CALMA.cada, c);
+  }
+  assert.equal(intervaloRelectura('vigilada', { sinCambios: 7, speed: 0.5, calma: true }), CALMA.vigilada);
+  assert.equal(
+    intervaloRelectura('sinSecciones', { sinCambios: 7, speed: 0.5, calma: true }),
+    intervaloRelectura('sinSecciones', { sinCambios: 7, speed: 0.5 }),
+  );
+  // El doctor llama «aviso» a un catálogo con menos del 85 % leído en 8 h: la vuelta tiene que caber.
+  assert.ok(CALMA.cada < 8);
+});
+
+/**
+ * Simula una parte del catálogo como la real del 30-dic (643 materias) al ritmo que hoy deja la UASD
+ * (~190 lecturas por hora), con las mismas funciones que usa el ETL. `cambia(i, t)`: ¿se movió la materia
+ * `i` desde su lectura anterior? Devuelve la edad máxima y cuántas pasan de 24 h.
+ */
+function simular({ horas, conCalma, cambia = () => false }) {
+  const cupos = [...Array(218).fill(3), ...Array(77).fill(8), ...Array(18).fill(0), ...Array(121).fill(15), ...Array(209).fill(40)];
+  const m = cupos.map((c, i) => ({ i, c, t: -((i * 37) % 60) * HORA, n: 9, vigilada: i < 7 }));
+  let e = { sin: 0, uc: -400 * HORA }, lecturas = 0, entro = null, salio = null;
+  const paso = HORA / 190;
+  for (let t = 0; t < horas * HORA; t += paso) {
+    const calma = conCalma && enCalma(e, t);
+    let mejor = null, atraso = 1;
+    for (const x of m) {
+      const clase = claseRelectura({ minAbierta: x.c > 0 ? x.c : Infinity, hayLlena: x.c === 0, vigilada: x.vigilada });
+      const a = (t - x.t) / HORA / intervaloRelectura(clase, { sinCambios: x.n, speed: 0.5, calma });
+      if (a >= atraso) { atraso = a; mejor = x; }
+    }
+    if (!mejor) continue; // nada vencido: descansa
+    const cambio = cambia(mejor.i, t);
+    e = anotarCalma(e, cambio, t);
+    mejor.t = t; mejor.n = cambio ? 0 : mejor.n + 1; lecturas++;
+    const hoy = conCalma && enCalma(e, t);
+    if (hoy && entro === null) entro = t / HORA;
+    if (!hoy && entro !== null && salio === null) salio = t / HORA;
+  }
+  const edades = m.map((x) => horas - x.t / HORA);
+  return { max: Math.max(...edades), viejas: edades.filter((h) => h > 24).length, lecturas, entro, salio };
+}
+
+test('calma: con todo quieto, ninguna materia pasa de 5 h (antes, cientos con días)', () => {
+  const antes = simular({ horas: 72, conCalma: false });
+  const ahora = simular({ horas: 72, conCalma: true });
+  assert.ok(antes.viejas > 100, `antes ${antes.viejas}`);
+  assert.equal(ahora.viejas, 0);
+  assert.ok(ahora.max <= 5, `máxima ${ahora.max.toFixed(1)} h`);
+  assert.ok(ahora.entro < 3, `entra a las ${ahora.entro} h`);
+  assert.ok(ahora.lecturas <= antes.lecturas);   // nunca pide más a la UASD
+});
+
+test('calma: si abre la prórroga, sale de la calma en minutos', () => {
+  const abre = 30; // hora en que se abre: desde ahí cambia 1 de cada 10 materias entre lecturas
+  const r = simular({ horas: 36, conCalma: true, cambia: (i, t) => t >= abre * HORA && i % 10 === 3 });
+  assert.ok(r.salio !== null && r.salio - abre < 0.5, `salió a las ${r.salio} h`);
 });

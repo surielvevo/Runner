@@ -41,7 +41,7 @@ import { unirPorNrc } from './reuniones.mjs';
 import {
   NIVELES, ritmoInicial, ajustarRitmo, compararLectura, periodoDominante,
   resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, NUEVA_SECCION_MS,
-  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos,
+  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos, anotarCalma, enCalma,
 } from './ritmo.mjs';
 
 // Tolera errores comunes de pegado en el secret: espacios, saltos de línea,
@@ -180,10 +180,13 @@ function leerUniversoGuardado() {
 // d: { nrc: disponibles }, f: ['periodo|nrc' que faltaron en la última lectura],
 // m: menor disponible leído, s: secciones listadas }.
 const memoria = new Map();
+// (2026-12-30) Modo calma (ritmo.mjs): lecturas seguidas sin ver un cambio y cuándo se vio el último.
+let calma = { sin: 0, uc: 0 };
 (() => {
   const j = leerJson(MEMORIA_ARCHIVO);
   if (j && j.v === 1 && j.claves && typeof j.claves === 'object') {
     for (const [k, v] of Object.entries(j.claves)) if (v && typeof v === 'object') memoria.set(k, v);
+    if (j.calma) calma = { sin: Number(j.calma.sin) || 0, uc: Number(j.calma.uc) || 0 };
   }
 })();
 // Claves de este turno (para no guardar memoria ajena).
@@ -197,7 +200,7 @@ function guardarMemoria() {
     if (clavesDelTurno && !clavesDelTurno.has(k)) continue;
     claves[k] = v;
   }
-  escribirJson(MEMORIA_ARCHIVO, { v: 1, guardado: Date.now(), claves });
+  escribirJson(MEMORIA_ARCHIVO, { v: 1, guardado: Date.now(), calma, claves });
 }
 let ritmo = ritmoInicial(leerJson(RITMO_ARCHIVO), { tope: RITMO_TOPE, arranque: RITMO_ARRANQUE });
 function guardarRitmo() {
@@ -219,7 +222,8 @@ function resumenCodigos() {
 function resumenRitmo() {
   const n = NIVELES[ritmo.nivel];
   const frenos = cuenta.frenos + cuenta.bloqueos;
-  return `ritmo ${ritmo.nivel} (${n.conc} a la vez, ${(n.gapMin / 1000).toFixed(1)}–${(n.gapMax / 1000).toFixed(1)} s)` +
+  return (enCalma(calma, Date.now()) ? 'modo calma · ' : '') +
+    `ritmo ${ritmo.nivel} (${n.conc} a la vez, ${(n.gapMin / 1000).toFixed(1)}–${(n.gapMax / 1000).toFixed(1)} s)` +
     ` · ok ${cuenta.ok}/${cuenta.intentadas}` + (frenos ? ` · frenos ${frenos} (${resumenCodigos()})` : '') +
     (Number.isInteger(ritmo.umbral) && ritmo.umbralHasta > Date.now()
       ? ` · umbral ${ritmo.umbral} hasta ${new Date(ritmo.umbralHasta).toISOString().slice(11, 16)} UTC` +
@@ -407,7 +411,11 @@ async function hbStart(extra = {}) {
       : (RUNNER_NAME || null);
     const { data, error } = await supabase
       .from('etl_runs')
-      .insert({ mode: ETL_MODE, runner: etiqueta, status: 'running', public_ip: ip, ...extra })
+      .insert({
+        mode: ETL_MODE, runner: etiqueta, status: 'running', public_ip: ip,
+        ...(enCalma(calma, Date.now()) ? { detail: resumenRitmo() } : {}), // el doctor la lee desde el arranque
+        ...extra,
+      })
       .select('id')
       .single();
     if (error) throw error;
@@ -950,6 +958,7 @@ function vencimiento(claveUp, state, ahora) {
   const nSecc = st ? st.nSecc : (Number.isFinite(mem?.s) ? mem.s : 0);
   // La memoria vale si es de la misma lectura que la base (o más nueva): solo esta parte escribe sus claves.
   const det = mem && (Number(mem.t) || 0) >= (st?.leidaMs || 0) - 10 * 60_000 ? resumenSecciones(mem) : null;
+  const porConfirmar = Array.isArray(mem?.f) && mem.f.length > 0;
   const clase = claseRelectura({
     minAbierta: det ? det.minAbierta : (minDisp > 0 ? minDisp : Infinity),
     hayLlena: det ? det.hayLlena : minDisp <= 0,
@@ -957,9 +966,12 @@ function vencimiento(claveUp, state, ahora) {
     nSecc,
     vigilada: PINNED_KEYS.has(normalizeClave(claveUp)),
     recienNueva: ahora - (Number(mem?.nv) || 0) < NUEVA_SECCION_MS,
-    porConfirmar: Array.isArray(mem?.f) && mem.f.length > 0,
+    porConfirmar,
   });
-  const intervalo = intervaloRelectura(clase, { sinCambios: mem?.n || 0, speed: PRIORITY_SPEED });
+  // En calma, todas por igual; lo que espera su 2.ª lectura para cerrarse se relee ya, como siempre.
+  const intervalo = intervaloRelectura(clase, {
+    sinCambios: mem?.n || 0, speed: PRIORITY_SPEED, calma: !porConfirmar && enCalma(calma, ahora),
+  });
   const edadH = Math.max(0, (ahora - leidaMs) / 3_600_000);
   return {
     vencida: edadH >= intervalo,
@@ -1689,6 +1701,13 @@ async function main() {
     const cerradas = info?.cerradas || [];
     const { cambio, mapa, nuevos } = compararLectura(mem.d || null, unicos, pendientes.map(nrcDe));
     for (const k of cerradas) delete mapa[nrcDe(k)];
+    // Solo cuenta para la calma lo que se pudo comparar con una lectura anterior.
+    if (mem.d) {
+      const antes = enCalma(calma, ahora);
+      calma = anotarCalma(calma, cambio || cerradas.length > 0, ahora);
+      const hoy = enCalma(calma, ahora);
+      if (antes !== hoy) console.log(hoy ? '\n   ☾ Modo calma: sin cambios en 24 h; todas las materias por igual.' : `\n   ☀ ${claveUp} cambió: fin de la calma, vuelven las reglas de la selección.`);
+    }
     const periodo = periodoDominante(unicos);
     const delPeriodo = periodo ? unicos.filter((u) => u.periodo === periodo) : unicos;
     const prev = state.get(claveUp);
@@ -1829,7 +1848,11 @@ async function main() {
       processedTotal += out.length;
       process.stdout.write(`\r   [${label}] ${processed}/${list.length} | filas:${totalRows} | ok:${cuenta.ok} | pendientes:${failed.length} | ritmo:${ritmo.nivel}   `);
       // Latido por lote: el watchdog externo distingue "trabajando" de "colgado".
-      await hbBeat({ procesadas: processedTotal, filas: totalRows, secciones_nuevas: seccionesNuevas });
+      // En calma lo dice (el doctor no exige entonces las apretadas cada 30 min).
+      await hbBeat({
+        procesadas: processedTotal, filas: totalRows, secciones_nuevas: seccionesNuevas,
+        ...(enCalma(calma, Date.now()) ? { detail: resumenRitmo() } : {}),
+      });
 
       // RITMO (AIMD): la UASD decide cuánto aguanta. Un freno baja el escalón y pausa.
       const antes = ritmo.nivel;

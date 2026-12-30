@@ -199,8 +199,28 @@ export function claseRelectura({ minAbierta = Infinity, hayLlena = false, nSecc 
   return 'holgada';
 }
 
-/** Intervalo de relectura (horas) de una clase: base × 2 por lectura sin cambios, hasta el techo. */
-export function intervaloRelectura(clase, { sinCambios = 0, speed = 1 } = {}) {
+// (2026-12-30) MODO CALMA. Con la selección cerrada no se mueve ni un cupo (medido: 0 cambios del 13 al
+// 30-dic en ~13.500 lecturas al día) y aun así casi todo el caudal se iba en las materias de ≤ 10 cupos:
+// 353 de las 1.930 llevaban entre 2 y 4 días sin leerse. Si una parte del catálogo lleva CALMA.lecturas
+// seguidas sin ver un cambio, y CALMA.horas desde el último, lee TODAS por igual (cada CALMA.cada h; las
+// vigiladas, cada CALMA.vigilada h). El primer cambio que vea la devuelve en el acto a las reglas de la
+// selección: por eso no necesita saber la fecha de la prórroga. No pide más a la UASD: pide menos.
+export const CALMA = Object.freeze({ lecturas: 400, horas: 24, cada: 4, vigilada: 1 });
+
+/** Cuenta tras una lectura que se pudo comparar: { sin: lecturas seguidas sin cambio, uc: último cambio (ms) }. */
+export function anotarCalma(estado, cambio, ahora) {
+  if (cambio) return { sin: 0, uc: ahora };
+  return { sin: Math.min((Number(estado?.sin) || 0) + 1, 1_000_000), uc: Number(estado?.uc) || 0 };
+}
+
+/** ¿Está en calma esta parte del catálogo? */
+export function enCalma(estado, ahora) {
+  return (Number(estado?.sin) || 0) >= CALMA.lecturas && ahora - (Number(estado?.uc) || 0) >= CALMA.horas * 3_600_000;
+}
+
+/** Intervalo de relectura (horas) de una clase: base × 2 por lectura sin cambios, hasta el techo. En calma, todas igual. */
+export function intervaloRelectura(clase, { sinCambios = 0, speed = 1, calma = false } = {}) {
+  if (calma && clase !== 'sinSecciones') return clase === 'vigilada' ? CALMA.vigilada : CALMA.cada;
   const c = CLASES[clase] || CLASES.holgada;
   const b = Math.max(0.005, clase === 'vigilada' ? c.base : c.base * (Number(speed) || 1));
   const mult = 2 ** Math.min(Math.max(0, sinCambios | 0), 4);
