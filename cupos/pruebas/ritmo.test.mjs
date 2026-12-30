@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
-  CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, NUEVA_SECCION_MS,
+  CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, ordenPeriodo, NUEVA_SECCION_MS,
   turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
   CALMA, anotarCalma, enCalma, APERTURAS, enApertura,
 } from '../ritmo.mjs';
@@ -269,6 +269,17 @@ test('materia llena del todo: se anota la hora de lectura en una fila, sin tocar
     ['CFI3160', '2', 'Primer Semestre 2027', 0, 40, '2026-12-30T06:00:00Z'],
     ['mat2590', '3', 'Primer Semestre 2027', 0, 40, '2026-12-30T06:00:00Z'],
   ]);
+  // El mismo NRC en dos semestres (HIS2590, 30-dic): manda el periodo nuevo aunque la fila vieja se leyera después, y un cupo
+  // que quedó abierto en el semestre pasado no cuenta.
+  const dos = [
+    { clave: 'HIS2590', nrc: '48171', periodo: 'Segundo Semestre 2026', disponibles: 3, scraped_at: '2026-12-30T05:00:00Z' },
+    { clave: 'HIS2590', nrc: '48171', periodo: 'Primer Semestre 2027', disponibles: 0, scraped_at: '2026-11-29T05:00:00Z' },
+  ];
+  for (const orden of [dos, [...dos].reverse()]) {
+    assert.deepEqual(filasParaAnotarLectura(orden, 'T'), [{ ...dos[1], scraped_at: 'T' }]);
+  }
+  assert.ok(ordenPeriodo('Primer Semestre 2027') > ordenPeriodo('Segundo Semestre 2026'));
+  assert.ok(ordenPeriodo('Segundo Semestre 2027') > ordenPeriodo('Verano 2027') && ordenPeriodo('Verano 2027') > ordenPeriodo('Primer Semestre 2027'));
   assert.deepEqual(filasParaAnotarLectura(null, 'x'), []);
   assert.deepEqual(filasParaAnotarLectura([{ clave: 'X' }], 'x'), []);
 });

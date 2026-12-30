@@ -257,22 +257,32 @@ export function respuestaSinSecciones({ filas = 0, validas = 0, seccionesVigente
   return { leida: true, reconciliar: seccionesVigentes > 0 };
 }
 
+/** (2026-12-30) Orden de un periodo por su nombre: «Primer Semestre 2027» va después de «Segundo Semestre 2026». */
+export function ordenPeriodo(periodo) {
+  const p = String(periodo || '');
+  return (Number(/\d{4}/.exec(p)?.[0]) || 0) * 10 + (/segundo/i.test(p) ? 3 : /verano/i.test(p) ? 2 : 1);
+}
+
 /**
  * (2026-12-30) Hora de lectura de una materia llena del todo: la UASD deja de listarla, la lectura sale bien pero no hay
  * filas que guardar, y en la web seguía «Actualizada hace 31 días» (54 materias leídas cada 4 h). Dadas sus filas, devuelve UNA
- * por materia —la leída más tarde, que es la del periodo vigente— tal como está, con la hora nueva: al guardarla no cambia
- * ningún cupo. Una materia con secciones aún a la vista (cierre por confirmar) no se anota: sus cupos están en duda.
+ * por materia tal como está, con la hora nueva: al guardarla no cambia ningún cupo. Es la leída más tarde de su periodo MÁS
+ * NUEVO: el mismo NRC existe en dos semestres y la más reciente a secas podía ser la del pasado (17 materias se quedaron con
+ * la fecha vieja). Una materia con secciones aún a la vista (cierre por confirmar) no se anota: sus cupos están en duda.
  */
 export function filasParaAnotarLectura(filas, ahoraIso) {
-  const una = new Map(); const conCupo = new Set();
+  const porClave = new Map();
   for (const f of filas || []) {
     const clave = String(f?.clave || '').toUpperCase();
     if (!clave || !f.periodo || !f.nrc) continue;
-    if (Number(f.disponibles) > 0) conCupo.add(clave);
-    const v = una.get(clave);
-    if (!v || Date.parse(f.scraped_at || 0) > Date.parse(v.scraped_at || 0)) una.set(clave, f);
+    const orden = ordenPeriodo(f.periodo);
+    let g = porClave.get(clave);
+    if (g && g.orden > orden) continue;
+    if (!g || g.orden < orden) porClave.set(clave, (g = { orden, fila: null, conCupo: false }));
+    if (Number(f.disponibles) > 0) g.conCupo = true;
+    if (!g.fila || Date.parse(f.scraped_at || 0) > Date.parse(g.fila.scraped_at || 0)) g.fila = f;
   }
-  return [...una].filter(([clave]) => !conCupo.has(clave)).map(([, f]) => ({ ...f, scraped_at: ahoraIso }));
+  return [...porClave.values()].filter((g) => !g.conCupo).map((g) => ({ ...g.fila, scraped_at: ahoraIso }));
 }
 
 /**

@@ -1942,6 +1942,8 @@ async function main() {
             totalCerradas += cerradasGhost;
             console.log(`   🔒 ${cerradasGhost} sección(es) cerrada(s) de ${ghosts.size} clave(s) fuera del universo (la UASD ya no las lista).`);
           }
+          // (2026-12-30) Que la UASD ya no las liste también es haberlas mirado: se anota la hora, dos veces al día como mucho.
+          await anotarLecturaSinSecciones([...ghosts.keys()].filter((k) => state.get(k)?.nSecc > 0 && state.get(k).ageH >= 12));
         }
       } else {
         console.warn(`   ⚠ Universo pequeño (${universo.length} claves vs ${state.size} en BD); se omite la reconciliación por universo (seguridad).`);
