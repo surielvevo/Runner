@@ -303,6 +303,18 @@ export function turnosJustos(fijas = [], resto = []) {
   return out;
 }
 
+/**
+ * (2026-12-31) Materias que hay que leer aunque la UASD no las liste. Una materia llena del todo sale de getAsignaturas, y esa lista se
+ * vuelve a pedir cada 2 h: justo las que alguien está esperando se quedaban sin mirar hasta entonces. `pedidas` = las vigiladas y las que
+ * alguien está consultando, ya normalizadas. Entran solo las que la base conoce con secciones este semestre (`secciones(clave)` > 0) y
+ * tocan a esta parte (`esMia`). No sube el ritmo de consultas: entran a la misma cola que las demás.
+ */
+export function fueraDeLista(pedidas, { enLista, secciones, esMia }) {
+  const out = new Set();
+  for (const k of pedidas) if (k && !enLista(k) && esMia(k) && secciones(k) > 0) out.add(k);
+  return [...out];
+}
+
 // ── 3. Qué creer de una respuesta ─────────────────────────────────────────────
 /**
  * ¿Cambió la materia respecto a la lectura anterior? `anterior` = { nrc: disponibles } o null.

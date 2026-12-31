@@ -41,7 +41,7 @@ import { unirPorNrc } from './reuniones.mjs';
 import {
   NIVELES, ritmoInicial, ajustarRitmo, compararLectura, periodoDominante,
   resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, NUEVA_SECCION_MS,
-  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos, anotarCalma, enCalma,
+  confirmarFaltantes, esBloqueoDuro, esErrorDeBloqueo, descansoMin, turnosJustos, fueraDeLista, anotarCalma, enCalma,
 } from './ritmo.mjs';
 
 // Tolera errores comunes de pegado en el secret: espacios, saltos de línea,
@@ -309,6 +309,8 @@ const DEMANDA_TOPE = Math.max(1, Math.min(20, Number(process.env.DEMANDA_TOPE ||
 let demandaLeidaEn = 0;
 const demandaAtendida = new Map(); // clave del catálogo → cuándo entró a la cola (no repetir en 60 s)
 const colaDemanda = [];
+// (2026-12-31) Suma al turno las materias pedidas que la UASD ya no lista (llenas del todo): la pone main() cuando ya sabe su parte.
+let sumarFueraDeLista = () => {};
 async function revisarDemanda(clavePorNorm, forzar = false) {
   if (ETL_MODE !== 'priority' || !clavePorNorm) return colaDemanda.length;
   if (!forzar && Date.now() - demandaLeidaEn < DEMANDA_CADA_MS) return colaDemanda.length;
@@ -317,10 +319,11 @@ async function revisarDemanda(clavePorNorm, forzar = false) {
     const { data, error } = await withTimeout(supabase.rpc('etl_demanda'), 8_000, 'DEMANDA_TIMEOUT');
     if (error || !Array.isArray(data)) return colaDemanda.length;
     const ahora = Date.now();
+    sumarFueraDeLista(data.map((row) => normalizeClave(row && typeof row === 'object' ? row.clave : row)));
     for (const row of data) {
       if (colaDemanda.length >= DEMANDA_TOPE) break;
       const clave = clavePorNorm.get(normalizeClave(row && typeof row === 'object' ? row.clave : row));
-      if (!clave) continue; // no es de este turno (o ya no está en el universo)
+      if (!clave) continue; // no es de este turno (o la UASD no la abrió este semestre)
       if (ahora - (demandaAtendida.get(clave) || 0) < 60_000) continue;
       // Leída bien hace menos de 2 min (p. ej. sin secciones, que no escribe nada): ya está fresca.
       if (ahora - (memoria.get(clave.toUpperCase())?.t || 0) < 120_000) continue;
@@ -1656,7 +1659,7 @@ async function main() {
   // Reparto en turnos paralelos (ETL_SHARDS): cada turno corre en su propia máquina
   // de GitHub, con su propia IP, y se queda con una parte fija del catálogo (hash de
   // la clave). Misma cortesía por IP; el catálogo entero se refresca N veces más rápido.
-  const claves = SHARD_TOTAL > 1 ? universo.filter((c) => shardDe(c) === SHARD_INDEX) : universo;
+  const claves = SHARD_TOTAL > 1 ? universo.filter((c) => shardDe(c) === SHARD_INDEX) : [...universo];
   // Clave normalizada → clave tal como la lista la UASD (para el carril de demanda).
   const clavePorNorm = new Map(claves.map((c) => [normalizeClave(c), c]));
   console.log(`   Total universo: ${universo.length} claves${SHARD_TOTAL > 1 ? ` · turno ${SHARD_INDEX + 1}/${SHARD_TOTAL}: ${claves.length}` : ''}.`);
@@ -1679,6 +1682,14 @@ async function main() {
   // En priority, suma las claves vigiladas del equipo (best-effort) para que su
   // proyección entre siempre en el ciclo. En full/stale/delta no hace falta.
   if (ETL_MODE === 'priority') await loadDynamicPinnedKeys();
+  // (2026-12-31) Las llenas del todo que alguien espera se leen aunque la UASD ya no las liste (ver fueraDeLista en ritmo.mjs).
+  const leidasFuera = new Set();
+  sumarFueraDeLista = (pedidas) => {
+    const nuevas = fueraDeLista(pedidas, { enLista: (k) => clavePorNorm.has(k), secciones: (k) => state.get(k)?.nSecc || 0, esMia: (k) => SHARD_TOTAL <= 1 || shardDe(k) === SHARD_INDEX });
+    for (const k of nuevas) { claves.push(k); clavePorNorm.set(k, k); clavesDelTurno.add(k); leidasFuera.add(k); }
+    if (nuevas.length) console.log(`   ◎ ${nuevas.length} materia(s) llena(s) que alguien espera y la UASD ya no lista: se leen igual (${nuevas.join(', ')}).`);
+  };
+  if (ETL_MODE === 'priority') sumarFueraDeLista(PINNED_KEYS);
 
   // ── 3. getData — ritmo que se adapta a la UASD (ritmo.mjs) ─────────────────
   let totalRows = 0, seccionesNuevas = 0, processedTotal = 0, stoppedByDeadline = false;
@@ -1932,7 +1943,7 @@ async function main() {
       if (universo.length >= Math.max(500, state.size * 0.8)) {
         const ghosts = new Map();
         for (const claveUp of state.keys()) {
-          if (universeUpper.has(claveUp)) continue;
+          if (universeUpper.has(claveUp) || leidasFuera.has(claveUp)) continue;   // estas se leen una a una: manda su lectura
           if (SHARD_TOTAL > 1 && shardDe(claveUp) !== SHARD_INDEX) continue;
           ghosts.set(claveUp, new Set());
         }
@@ -1972,6 +1983,7 @@ async function main() {
       }
       if (Date.now() - vigiladasLeidasEn >= ESTADO_CADA_MS) {
         await loadDynamicPinnedKeys();
+        sumarFueraDeLista(PINNED_KEYS);
         vigiladasLeidasEn = Date.now();
       }
     }

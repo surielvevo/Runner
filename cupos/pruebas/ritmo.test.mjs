@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   NIVELES, NIVEL_LENTO, ritmoInicial, ajustarRitmo,
   CLASES, resumenSecciones, claseRelectura, intervaloRelectura, respuestaSinSecciones, filasParaAnotarLectura, ordenPeriodo, NUEVA_SECCION_MS,
-  turnosJustos, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
+  turnosJustos, fueraDeLista, compararLectura, confirmarFaltantes, periodoDominante, esBloqueoDuro, esErrorDeBloqueo, descansoMin,
   CALMA, anotarCalma, enCalma, APERTURAS, enApertura,
 } from '../ritmo.mjs';
 
@@ -299,6 +299,17 @@ test('turnos justos: las vigiladas van al frente pero se turnan 1 a 1 con el cat
   assert.equal(pasada[0], 'V0');        // la más atrasada de las vigiladas sigue siendo la primera
   // Ninguna se pierde ni se repite.
   assert.equal(new Set(turnosJustos(v, c)).size, 723);
+});
+
+// (2026-12-31) Selección Admin espera materias llenas: la UASD las quita de su lista y nadie las miraba hasta pedirla otra vez (2 h).
+test('una materia llena que alguien espera se lee aunque la UASD ya no la liste', () => {
+  const lista = new Set(['MAT0140', 'QUI0140']), base = { QUI0140: 12, FIS0180: 3, BIO0110: 5, VIEJA10: 0 };
+  const f = (pedidas, mia = () => true) => fueraDeLista(pedidas, { enLista: (k) => lista.has(k), secciones: (k) => base[k] || 0, esMia: mia });
+  assert.deepEqual(f(['FIS0180', 'QUI0140', 'BIO0110']), ['FIS0180', 'BIO0110']);   // la que sí está en la lista ya se lee
+  assert.deepEqual(f(['VIEJA10', 'NOEXISTE', '']), []);                              // ni las que no abrieron ni las que no existen
+  assert.deepEqual(f(['FIS0180', 'BIO0110'], (k) => k === 'BIO0110'), ['BIO0110']);  // cada parte, las suyas
+  assert.deepEqual(f(['FIS0180', 'FIS0180']), ['FIS0180']);
+  assert.deepEqual(f(new Set()), []);
 });
 
 // (2026-11-23) Reglas del dueño para la selección: por sección, activa desde 10, intensa desde 5,
